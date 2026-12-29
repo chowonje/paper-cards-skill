@@ -15,21 +15,26 @@
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import re
 import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Literal, assert_never
+from typing import Final, Literal
 
-PAGE_REF_PATTERN: Final = re.compile(r"(?<!printed )(?<!인쇄 )p\.(\d{1,4})")
-FRONTMATTER_PATTERN: Final = re.compile(r"^---\n(.*?)\n---", re.DOTALL)
+PAGE_REF_PATTERN: Final = re.compile(
+    r"(?P<printed>printed\s+|인쇄\s+)?\bp{1,2}\.\s*(\d{1,7})(?:\s*[-–—]\s*(?:p\.\s*)?(\d{1,7}))?", re.I
+)
+FRONTMATTER_PATTERN: Final = re.compile(r"\A---\n(.*?)\n---[ \t]*(?:\n|$)", re.DOTALL)
+CLAIM_REF: Final = re.compile(r"\[(C\d+)\](?!:)")
+ARXIV_ID: Final = re.compile(r"\barxiv:\s*(\d{4}\.\d{4,5}v\d+)\b", re.I)
+NUMBER: Final = re.compile(r"(?<![\d.])[-+]?\d+(?:\.\d+)?(?!\d|\.\d)")
 SUBSECTION_PATTERN: Final = re.compile(r"^## (\d+\.\d+[ .].*)$", re.MULTILINE)
-FIGURE_PATTERN: Final = re.compile(r"(?:Figure|Fig\.)\s+(\d{1,2})\b")
-TABLE_PATTERN: Final = re.compile(r"Table\s+(\d{1,2})\b")
 TODO_PATTERN: Final = re.compile(r"\bTODO\b")
-INLINE_MATH_PATTERN: Final = re.compile(r"(?<!\\)\$[^$\n]{20,}(?<!\\)\$")
+INLINE_MATH_PATTERN: Final = re.compile(r"(?<![\\$])\$(?!\$)([^$\n]+)(?<!\\)\$(?!\$)")
 PDF_TOOL_TIMEOUT_SECONDS: Final = 120
 KOREAN_APPENDIX_HEADINGS: Final[tuple[str, ...]] = (
     "## 한 문단 요약",
@@ -43,7 +48,42 @@ ENGLISH_APPENDIX_HEADINGS: Final[tuple[str, ...]] = (
     "## Why It Matters",
     "# Evidence Appendix",
 )
-SOURCE_PAGE_MARKERS: Final[tuple[str, ...]] = ("원문 페이지", "Source pages")
+FULL_SECTIONS: Final = {
+    "ko": (
+        "## 한 문단 요약",
+        "## 핵심 아이디어",
+        "## 수식으로 보는 핵심",
+        "## 왜 중요한가",
+        "## 기억할 수치",
+        "## 그림·표 한눈에 보기",
+        "## 한계와 조심할 점",
+        "# Evidence Appendix",
+        "## 문서 신원",
+        "## 핵심 주장별 근거",
+        "## 수식 근거",
+        "## 그림·표 근거",
+        "## QA 메모",
+    ),
+    "en": (
+        "## One-Paragraph Summary",
+        "## Key Ideas",
+        "## Core Formula",
+        "## Why It Matters",
+        "## Memorable Numbers",
+        "## Figure/Table At a Glance",
+        "## Limitations And Cautions",
+        "# Evidence Appendix",
+        "## Document Identity",
+        "## Evidence By Claim",
+        "## Formula Evidence",
+        "## Figure/Table Evidence",
+        "## QA Notes",
+    ),
+}
+TABLE_HEADERS: Final = {
+    "ko": ("ID", "핵심 주장", "적용 조건", "원문 위치", "대조할 값"),
+    "en": ("ID", "Claim", "Scope", "Source", "Values"),
+}
 KOREAN_STUDY_HEADINGS: Final[tuple[str, ...]] = (
     "## 30초 요약",
     "## 이 논문이 풀려는 문제",
@@ -77,29 +117,24 @@ class CheckResult:
 class CliArgs:
     card_path: Path
     paper_path: Path | None
+    strict: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Claim:
+    identifier: str
+    page: int
+    locator: str
+    values: tuple[str, ...]
+    scope: str
 
 
 def parse_args(argv: list[str]) -> CliArgs:
-    if len(argv) not in {2, 4}:
-        print("usage: qa_check.py <card.md> [--paper <paper.pdf>]", file=sys.stderr)
-        raise SystemExit(64)
-    card_path = Path(argv[1])
-    paper_path: Path | None = None
-    if len(argv) == 4:
-        if argv[2] != "--paper":
-            print("usage: qa_check.py <card.md> [--paper <paper.pdf>]", file=sys.stderr)
-            raise SystemExit(64)
-        paper_path = Path(argv[3])
-    return CliArgs(card_path=card_path, paper_path=paper_path)
-
-
-def contiguous(numbers: set[int]) -> set[int]:
-    found: set[int] = set()
-    current = 1
-    while current in numbers:
-        found.add(current)
-        current += 1
-    return found
+    parser = argparse.ArgumentParser(description="Check a Markdown paper card.")
+    parser.add_argument("card_path", type=Path)
+    parser.add_argument("--paper", type=Path, dest="paper_path")
+    parser.add_argument("--strict", action="store_true", help="require V2, PDF and zero warnings")
+    return CliArgs(**vars(parser.parse_args(argv[1:])))
 
 
 def run_text_command(command: list[str]) -> str | None:
@@ -131,31 +166,52 @@ def pdf_pages(pdf_path: Path) -> int | None:
     return int(match.group(1))
 
 
-def pdf_fig_table_inventory(pdf_path: Path) -> tuple[set[int], set[int]] | None:
+def pdf_text_pages(pdf_path: Path) -> list[str] | None:
     pdftotext = shutil.which("pdftotext")
     if pdftotext is None:
         return None
-    output = run_text_command([pdftotext, str(pdf_path), "-"])
-    if output is None:
-        return None
-    figures = {int(match) for match in FIGURE_PATTERN.findall(output)}
-    tables = {int(match) for match in TABLE_PATTERN.findall(output)}
-    return contiguous(figures), contiguous(tables)
+    output = run_text_command([pdftotext, "-layout", str(pdf_path), "-"])
+    return output.removesuffix("\f").split("\f") if output else None
 
 
-def check_frontmatter(text: str) -> tuple[str, ...]:
-    failures: list[str] = []
-    frontmatter = FRONTMATTER_PATTERN.match(text)
-    if frontmatter is None:
-        return ("H1 frontmatter missing",)
-    for field in ("title:", "authors:", "year:", "source:", "tags:"):
-        if field not in frontmatter.group(1):
-            failures.append(f"H1 frontmatter field missing: {field}")
-    return tuple(failures)
+def meaningful(text: str) -> bool:
+    text = re.sub(r"^(?:> *\[!\w+\]|#{3,} ).*$", "", text, flags=re.M)
+    cleaned = CLAIM_REF.sub("", text).strip().strip("\"'")
+    return bool(re.search(r"[^\W_]", cleaned)) and cleaned.lower() not in {"null", "none", "tbd", "n/a"}
+
+
+def frontmatter(text: str, hard: list[str]) -> dict[str, str]:
+    match = FRONTMATTER_PATTERN.match(text)
+    if not match:
+        hard.append("H1 frontmatter missing")
+        return {}
+    fields = {}
+    for key, raw in re.findall(r"^([\w-]+):[ \t]*(.*)$", match[1], re.M):
+        if key in fields:
+            hard.append(f"H1 duplicate frontmatter field: {key}")
+        fields[key] = raw.strip().strip("\"'")
+    for key in ("title", "authors", "year", "source", "tags"):
+        if key not in fields:
+            hard.append(f"H1 frontmatter field missing: {key}")
+    if "card_version" in fields or "pdf_sha256" in fields:
+        if fields.get("card_version") != "2":
+            hard.append("H1 missing or unsupported card_version")
+        for key in ("title", "authors", "source", "tags"):
+            if not meaningful(fields.get(key, "")):
+                hard.append(f"H1 empty V2 metadata: {key}")
+        if not re.fullmatch(r"[1-9]\d{3}", fields.get("year", "")):
+            hard.append("H1 verify the four-digit publication year")
+        if not re.fullmatch(r"[a-f0-9]{64}", fields.get("pdf_sha256", "")):
+            hard.append("H1 invalid pdf_sha256")
+        if fields.get("language") not in {"ko", "en"} or fields.get("mode") not in {"study", "full", "evidence"}:
+            hard.append("H1 invalid V2 language or mode")
+    return fields
 
 
 def check_todos(text: str) -> tuple[str, ...]:
-    if TODO_PATTERN.search(text) is None:
+    if not TODO_PATTERN.search(text) and not re.search(
+        r"{{(?:title|year|mode_code|language_code|pdf_sha256)}}|\bpdf p\.N\b", text
+    ):
         return ()
     return ("H7 TODO placeholders remain",)
 
@@ -178,25 +234,130 @@ def check_sections(text: str) -> tuple[str, ...]:
     return tuple(failures)
 
 
-def closest_required_study_headings(text: str) -> tuple[str, ...]:
-    korean_missing = tuple(heading for heading in KOREAN_STUDY_HEADINGS if heading not in text)
-    english_missing = tuple(heading for heading in ENGLISH_STUDY_HEADINGS if heading not in text)
-    if len(english_missing) < len(korean_missing):
-        return ENGLISH_STUDY_HEADINGS
-    return KOREAN_STUDY_HEADINGS
+def prose_only(markdown: str) -> str:
+    """Ignore comments and fenced examples when finding headings and claims."""
+    lines = []
+    fence = ""
+    for line in re.sub(r"<!--.*?(?:-->|\Z)", "", markdown, flags=re.S).splitlines():
+        if fence:
+            if line.strip().startswith(fence):
+                fence = ""
+        elif match := re.match(r"^ {0,3}(\x60{3,}|~{3,})", line):
+            fence = match[1]
+        else:
+            lines.append(line.rstrip())
+    return "\n".join(lines)
 
 
-def closest_required_headings(text: str) -> tuple[str, ...]:
-    korean_missing = tuple(heading for heading in KOREAN_APPENDIX_HEADINGS if heading not in text)
-    english_missing = tuple(heading for heading in ENGLISH_APPENDIX_HEADINGS if heading not in text)
-    if len(english_missing) < len(korean_missing):
-        return ENGLISH_APPENDIX_HEADINGS
-    return KOREAN_APPENDIX_HEADINGS
+def split_sections(text: str, hard: list[str]) -> dict[str, str]:
+    sections = {}
+    chunks = re.split(r"^(#{1,2} [^\n]+)$", text, flags=re.M)
+    for heading, body in zip(chunks[1::2], chunks[2::2]):
+        if heading in sections:
+            hard.append(f"H2 duplicate heading: {heading}")
+        sections[heading] = body.strip()
+    return sections
+
+
+def rows(section: str) -> list[tuple[str, ...]]:
+    return [
+        tuple(cell.strip() for cell in line[1:-1].split("|"))
+        for line in section.splitlines()
+        if line.startswith("|") and line.endswith("|")
+    ]
+
+
+def result_numbers(text: str) -> set[str]:
+    # Sections, versions and page markers are not experimental results.
+    text = re.sub(r"(?:§|[vV]|\bp\.)\s*\d+(?:\.\d+)*|\d+(?:\.\d+)+절", "", text)
+    return {m[0] for m in NUMBER.finditer(text) if "." in m[0] or text[m.end() :].lstrip().startswith("%")}
+
+
+def check_cited_numbers(reader: str, claims: list[Claim], hard: list[str]) -> None:
+    # Compare paragraph-level citations. Exclude worked examples and mathematical derivations.
+    known = {c.identifier: set(c.values) | result_numbers(c.scope) for c in claims}
+    skip = {
+        "## 꼭 기억할 수식",
+        "## Formula To Remember",
+        "## 예시로 이해하기",
+        "## Understand It By Example",
+        "## Core Formula",
+        "## 수식으로 보는 핵심",
+    }
+    for heading, body in split_sections(reader, []).items():
+        if not heading.startswith("## ") or heading in skip:
+            continue
+        for paragraph in re.split(r"\n\s*\n|\n(?=[|*+-] )", body):
+            cited = CLAIM_REF.findall(paragraph)
+            missing = result_numbers(paragraph)
+            for identifier in cited:
+                missing -= known.get(identifier, set())
+            if missing:
+                hard.append(f"H8 {heading} results missing from cited rows: {sorted(missing)}")
+
+
+def claim_table(section: str, language: str, reader: str, hard: list[str]) -> list[Claim]:
+    table = rows(section)
+    if (
+        len(table) < 3
+        or table[0] != TABLE_HEADERS[language]
+        or len(table[1]) != 5
+        or not all(re.fullmatch(r":?-{3,}:?", cell) for cell in table[1])
+    ):
+        hard.append("H8 missing or malformed five-column claim table")
+        return []
+    claims = []
+    ids: set[str] = set()
+    for n, row in enumerate(table[2:], start=1):
+        if len(row) != 5:
+            hard.append(f"H8 expected five cells in claim row {n}")
+            continue
+        identifier, claim, scope, source, raw = row
+        if not re.fullmatch(r"C[1-9]\d*", identifier) or identifier in ids:
+            hard.append(f"H8 invalid or duplicate claim ID in row {n}")
+            continue
+        ids.add(identifier)
+        if not meaningful(claim) or not meaningful(scope):
+            hard.append(f"H8 {identifier} missing claim or comparison scope")
+        ref = re.fullmatch(r"pdf p\.([1-9]\d{0,6})\s+(.+)", source)
+        if not ref or not meaningful(ref[2]) or PAGE_REF_PATTERN.search(ref[2]):
+            hard.append(f"H8 {identifier} expected one physical page and locator")
+            continue
+        values = () if raw == "—" else tuple(item.strip() for item in raw.split(","))
+        numbers = set(NUMBER.findall(claim))
+        if any(not NUMBER.fullmatch(v) or v not in numbers for v in values):
+            hard.append(f"H8 {identifier} values must be numbers in the claim")
+        # Do not silently drop decimal results or percentages from the PDF check.
+        results = result_numbers(claim)
+        if results.difference(values):
+            hard.append(f"H8 {identifier} missing result in Values: {sorted(results.difference(values))}")
+        claims.append(Claim(identifier, int(ref[1]), ref[2], values, scope))
+    cited = set(CLAIM_REF.findall(reader))
+    if ids != cited:
+        hard.append(f"H8 unresolved references {sorted(cited - ids)}, unused claims {sorted(ids - cited)}")
+    check_cited_numbers(reader, claims, hard)
+    return claims
+
+
+def ledger_rows(section: str) -> list[tuple[str, ...]]:
+    chunks = re.split(r"^### Figure/Table Coverage Ledger$", section, maxsplit=1, flags=re.M)
+    if len(chunks) < 2:
+        return []
+    return rows(re.split(r"^#{1,3} ", chunks[1], maxsplit=1, flags=re.M)[0])[2:]
+
+
+def check_ledger(section: str, hard: list[str]) -> None:
+    data = ledger_rows(section)
+    if not data:
+        hard.append("H6 missing figure/table coverage ledger or rows")
+    for n, row in enumerate(data, start=1):
+        if len(row) != 4 or not all(meaningful(c) for c in row) or not re.match(r"pdf p\.[1-9]\d*\b", row[1]):
+            hard.append(f"H6 invalid ledger row {n}: include a physical PDF page and status")
 
 
 def check_readability_warnings(text: str) -> tuple[str, ...]:
     warnings: list[str] = []
-    if INLINE_MATH_PATTERN.search(text) is not None:
+    if any(len(span) >= 20 for span in INLINE_MATH_PATTERN.findall(text)):
         warnings.append("W3 card contains long inline LaTeX; prefer block math or equation image")
     for line_number, line in enumerate(text.splitlines(), start=1):
         has_visual_term = re.search(r"(?:Figure|Fig\.|Table|그림|표)", line) is not None
@@ -205,116 +366,191 @@ def check_readability_warnings(text: str) -> tuple[str, ...]:
     return tuple(warnings)
 
 
-def check_study_card(text: str) -> CheckResult:
+def check_content(text: str, meta: dict[str, str], hard: list[str]) -> tuple[CardKind, list[Claim]]:
+    sections = split_sections(text, hard)
+    study = {"ko": KOREAN_STUDY_HEADINGS, "en": ENGLISH_STUDY_HEADINGS}
+    appendix = {"ko": KOREAN_APPENDIX_HEADINGS, "en": ENGLISH_APPENDIX_HEADINGS}
+    is_full = "# Evidence Appendix" in sections
+    v2 = meta.get("card_version") == "2"
+    if not v2 and not is_full and not any(h in sections for hs in study.values() for h in hs):
+        hard.extend(check_sections(text))
+        return "legacy", []
+
+    choices = appendix if is_full else study
+    language = max(choices, key=lambda lang: len(sections.keys() & set(choices[lang])))
+    required = choices[language]
+    if v2:
+        expects_full = meta.get("mode") in {"full", "evidence"}
+        if expects_full != is_full or meta.get("language") != language:
+            hard.append("H2 card headings disagree with V2 language or mode")
+        if is_full:
+            required = FULL_SECTIONS[language]
+        else:
+            limits = "## 이 논문이 증명하지 못한 것" if language == "ko" else "## What This Paper Does Not Prove"
+            required = (*required[:6], limits, *required[6:], FULL_SECTIONS[language][9])
+        if tuple(h for h in sections if h in required) != required:
+            hard.append("H2 missing or out-of-order V2 headings")
+        if not text.lstrip().startswith("# ") or not meaningful(text.lstrip().splitlines()[0][2:]):
+            hard.append("H2 missing paper title")
+
+    for heading in required:
+        if heading not in sections:
+            hard.append(f"H2 missing heading: {heading}")
+        elif heading.startswith("## ") and not meaningful(sections[heading]):
+            hard.append(f"H2 empty section: {heading}")
+
+    boundary = "# Evidence Appendix" if is_full else FULL_SECTIONS[language][9]
+    parts = re.split(rf"^{re.escape(boundary)}$", text, maxsplit=1, flags=re.M)
+    reader, appendix_body = parts[0], parts[-1]
+    if is_full:
+        if v2:
+            if "Reader Card" not in reader:
+                hard.append("H2 missing Reader Card marker")
+            check_ledger(sections.get(required[11], ""), hard)
+        else:
+            if not re.search(r"(?:원문 페이지|Source pages).*?p\.\d+", appendix_body):
+                hard.append("H4 missing source page references in appendix")
+            if "Figure/Table Coverage Ledger" not in appendix_body:
+                hard.append("H6 missing figure/table coverage ledger")
+    ideas = sections.get(required[1 if is_full else 2], "")
+    bullets = re.findall(r"^(?:[-+*]|\d+[.)])[ \t]+(.+)$", ideas, re.M)
+    if not is_full or v2:
+        if len(bullets) != 3 or not all(meaningful(item) for item in bullets):
+            hard.append("H2 expected three nonempty core idea bullets")
+    claims = []
+    if v2:
+        summary = sections.get(required[0], "")
+        if not all(CLAIM_REF.search(item) for item in [summary, *bullets]):
+            hard.append("H8 cite the summary and each core idea with [C1]-style references")
+        evidence_heading = FULL_SECTIONS[language][9]
+        claims = claim_table(sections.get(evidence_heading, ""), language, reader, hard)
+        if version := ARXIV_ID.search(meta.get("source", "")):
+            urls = {claim.identifier: f"https://arxiv.org/pdf/{version[1]}#page={claim.page}" for claim in claims}
+            for identifier, url in re.findall(r"^\[(C\d+)\]:\s*(https://arxiv.org/pdf/\S+)", text, re.M):
+                if urls.get(identifier) != url:
+                    hard.append(
+                        f"H8 {identifier} arXiv link disagrees with the edition or page in the claim table"
+                    )
+    return ("appendix" if is_full else "study"), claims
+
+
+def has_locator(locator: str, page: str) -> bool:
+    """Match a caption, section heading, or literal text fragment on the cited page."""
+    if visual := re.fullmatch(r"(Table|Figure|Fig\.|그림|표)\s*(\d+)", locator, re.I):
+        label = r"(?:Table|표)" if visual[1].lower() in {"table", "표"} else r"(?:Figure|Fig\.|그림)"
+        return bool(re.search(rf"(?:^|[ \t]{{2,}}){label}\s*{visual[2]}(?!\d)(?:[:.]|\s+)", page, re.I | re.M))
+    if heading := re.fullmatch(r"§\s*(\d+(?:\.\d+)*)|Appendix ([A-Z])", locator):
+        prefix = re.escape(heading[1]) if heading[1] else rf"(?:Appendix\s+)?{heading[2]}"
+        return bool(re.search(rf"(?:^|[ \t]{{2,}}){prefix}\.?[ \t]+[^\W\d_]", page, re.M))
+    # Continued sections can cite a short distinctive phrase on that page.
+    return " ".join(locator.casefold().split()) in " ".join(page.casefold().split())
+
+
+def check_source_claims(claims: list[Claim], pages: list[str], meta: dict[str, str], hard: list[str]) -> None:
+    identifier = ARXIV_ID.search(pages[0])
+    if identifier and identifier[1].lower() not in {
+        ref.lower() for ref in ARXIV_ID.findall(meta.get("source", ""))
+    }:
+        hard.append(f"H9 confirm source version arXiv:{identifier[1]} from page 1")
+    for claim in claims:
+        if claim.page > len(pages) or not pages[claim.page - 1].strip():
+            hard.append(f"H9 {claim.identifier} no readable text for p.{claim.page}")
+            continue
+        page = pages[claim.page - 1].replace("−", "-")
+        if not has_locator(claim.locator, page):
+            hard.append(f"H9 {claim.identifier} {claim.locator} absent on p.{claim.page}")
+        missing = set(claim.values) - set(NUMBER.findall(page))
+        if missing:
+            hard.append(f"H9 {claim.identifier} values absent on p.{claim.page}: {sorted(missing)}")
+
+
+def check_pdf_backed_rules(
+    text: str,
+    paper_path: Path | None,
+    *,
+    require_inventory: bool,
+    meta: dict[str, str] | None = None,
+    claims: list[Claim] | None = None,
+) -> CheckResult:
     hard: list[str] = []
-    for heading in closest_required_study_headings(text):
-        if heading not in text:
-            hard.append(f"H2 study-card section missing: {heading}")
-    return CheckResult(hard=tuple(hard), warn=check_readability_warnings(text))
-
-
-def check_appendix_card(text: str) -> CheckResult:
-    hard: list[str] = []
-    for heading in closest_required_headings(text):
-        if heading not in text:
-            hard.append(f"H2 appendix-card section missing: {heading}")
-    if not any(marker in text for marker in SOURCE_PAGE_MARKERS):
-        hard.append("H4 Evidence Appendix missing source page references")
-    if "Figure/Table Coverage Ledger" not in text:
-        hard.append("H6 Evidence Appendix missing figure/table coverage ledger")
-    return CheckResult(hard=tuple(hard), warn=check_readability_warnings(text))
-
-
-def card_kind(text: str) -> CardKind:
-    if "# Evidence Appendix" in text:
-        return "appendix"
-    if any(heading in text for heading in KOREAN_STUDY_HEADINGS):
-        return "study"
-    if any(heading in text for heading in ENGLISH_STUDY_HEADINGS):
-        return "study"
-    return "legacy"
-
-
-def check_card_text(text: str, paper_path: Path | None) -> CheckResult:
-    hard = [
-        *check_frontmatter(text),
-        *check_todos(text),
-    ]
     warn: list[str] = []
-    require_inventory = True
-    kind = card_kind(text)
-    match kind:
-        case "appendix":
-            appendix_result = check_appendix_card(text)
-            hard.extend(appendix_result.hard)
-            warn.extend(appendix_result.warn)
-        case "study":
-            study_result = check_study_card(text)
-            hard.extend(study_result.hard)
-            warn.extend(study_result.warn)
-            require_inventory = False
-        case "legacy":
-            hard.extend(check_sections(text))
-        case unreachable:
-            assert_never(unreachable)
-    pdf_result = check_pdf_backed_rules(text, paper_path, require_inventory=require_inventory)
-    hard.extend(pdf_result.hard)
-    warn.extend(pdf_result.warn)
-    return CheckResult(hard=tuple(hard), warn=tuple(warn))
-
-
-def check_pdf_backed_rules(text: str, paper_path: Path | None, *, require_inventory: bool) -> CheckResult:
     if paper_path is None:
-        return CheckResult(hard=(), warn=("W0 PDF-backed checks skipped; no --paper supplied",))
-    if not paper_path.exists():
+        warn.append("W0 PDF-backed checks skipped; no --paper supplied")
+    elif not paper_path.is_file():
         return CheckResult(hard=(f"H0 paper file missing: {paper_path}",), warn=())
-
-    hard: list[str] = []
-    warn: list[str] = []
-    page_count = pdf_pages(paper_path)
-    if page_count is None:
+    page_count = pdf_pages(paper_path) if paper_path else None
+    if paper_path and not page_count:
         warn.append("W0 pdfinfo unavailable or could not read page count")
-    else:
-        page_refs = [int(match) for match in PAGE_REF_PATTERN.findall(text)]
-        over = sorted({page for page in page_refs if page > page_count})
-        if over and "printed" not in text:
-            hard.append(f"H5 page reference exceeds PDF page count {page_count}: {over[:5]}")
-        elif over:
-            warn.append(f"W2 page references exceed PDF count despite printed-page note: {over[:5]}")
+    for ref in PAGE_REF_PATTERN.finditer(text):
+        if ref["printed"]:
+            continue
+        first, last = int(ref[2]), int(ref[3] or ref[2])
+        if not 1 <= first <= last or (page_count is not None and last > page_count):
+            hard.append(f"H5 invalid physical page range: {ref[0]}")
 
-    if not require_inventory:
-        return CheckResult(hard=tuple(hard), warn=tuple(warn))
+    v2 = meta is not None and meta.get("card_version") == "2"
+    if paper_path and v2:
+        with paper_path.open("rb") as source:
+            digest = hashlib.file_digest(source, "sha256").hexdigest()
+        if digest != meta.get("pdf_sha256"):
+            hard.append("H9 PDF digest differs from prepared source")
 
-    inventory = pdf_fig_table_inventory(paper_path)
-    if inventory is None:
-        warn.append("W0 pdftotext unavailable or could not read figure/table inventory")
-    else:
-        figures, tables = inventory
-        missing_figures = [
-            number for number in sorted(figures)
-            if re.search(rf"(?:그림|Figure|Fig\.)\s*{number}\b", text) is None
-        ]
-        missing_tables = [
-            number for number in sorted(tables)
-            if re.search(rf"(?:표|Table)\s*{number}\b", text) is None
-        ]
-        if missing_figures:
-            warn.append(f"W1 source figures not visible in card: {missing_figures}")
-        if missing_tables:
-            warn.append(f"W1 source tables not visible in card: {missing_tables}")
+    if paper_path and (require_inventory or v2):
+        pages = pdf_text_pages(paper_path)
+        if not pages or not any(page.strip() for page in pages):
+            warn.append("W0 PDF text unavailable; verify claims and figures manually")
+        else:
+            if page_count and len(pages) != page_count:
+                warn.append("W0 extracted text page count differs from PDF")
+            if v2:
+                check_source_claims(claims or [], pages, meta, hard)
+                for row in ledger_rows(text):
+                    if len(row) != 4 or not re.fullmatch(r"(Table|Figure|Fig\.|그림|표)\s*\d+", row[0], re.I):
+                        continue
+                    if ref := re.fullmatch(r"pdf p\.([1-9]\d{0,6})", row[1]):
+                        n = int(ref[1])
+                        if n > len(pages) or not has_locator(row[0], pages[n - 1]):
+                            hard.append(f"H6 {row[0]} missing on the ledger page p.{n}")
+            if require_inventory:
+                # Inventory from captions, preserving gaps in the numbering.
+                inventory_text = "\n".join(pages)
+                coverage = "\n".join(row[0] for row in ledger_rows(text)) if v2 else text
+                for label, aliases in (("Figure", r"그림|Figure|Fig\."), ("Table", "표|Table")):
+                    ids = set(re.findall(rf"\b{label}\s+(\d+)\s*[:.](?!\d)", inventory_text))
+                    missing = sorted(n for n in ids if not re.search(rf"(?:{aliases})\s*{n}\b", coverage))
+                    if missing:
+                        warn.append(f"W1 missing {label} coverage: {missing}")
     return CheckResult(hard=tuple(hard), warn=tuple(warn))
 
 
-def check_card(card_path: Path, paper_path: Path | None) -> CheckResult:
-    if not card_path.exists():
-        return CheckResult(hard=(f"H0 card file missing: {card_path}",), warn=())
-    text = card_path.read_text(encoding="utf-8")
-    return check_card_text(text, paper_path)
+def check_card_text(text: str, paper_path: Path | None, *, strict: bool = False) -> CheckResult:
+    hard: list[str] = []
+    meta = frontmatter(text, hard)
+    if strict and meta.get("card_version") != "2":
+        hard.append("H1 --strict requires a V2 card")
+    hard.extend(check_todos(text))
+    body = prose_only(FRONTMATTER_PATTERN.sub("", text))
+    kind, claims = check_content(body, meta, hard)
+    result = check_pdf_backed_rules(body, paper_path, require_inventory=kind != "study", meta=meta, claims=claims)
+    warnings = list(result.warn)
+    if kind != "legacy":
+        warnings.extend(check_readability_warnings(body))
+    hard.extend(result.hard)
+    if strict and warnings:
+        hard.append("H0 --strict requires PDF-backed checks and no warnings")
+    return CheckResult(tuple(hard), tuple(warnings))
+
+
+def check_card(card_path: Path, paper_path: Path | None, *, strict: bool = False) -> CheckResult:
+    try:
+        return check_card_text(card_path.read_text(encoding="utf-8"), paper_path, strict=strict)
+    except (OSError, UnicodeError) as error:
+        return CheckResult(hard=(f"H0 could not read card or PDF: {error}",), warn=())
 
 
 def main() -> int:
     args = parse_args(sys.argv)
-    result = check_card(args.card_path, args.paper_path)
+    result = check_card(args.card_path, args.paper_path, strict=args.strict)
     for finding in result.hard:
         print(f"FAIL  {finding}")
     for finding in result.warn:
@@ -323,8 +559,8 @@ def main() -> int:
         return 1
     if result.warn:
         print("PASS  warning review required")
-        return 0
-    print("PASS  no mechanical findings")
+    else:
+        print("PASS  mechanical checks only. Review source interpretation separately.")
     return 0
 
 

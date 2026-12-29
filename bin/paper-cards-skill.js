@@ -22,16 +22,16 @@ function usage() {
     "  doctor                          Check required local tools",
     "  init [--target DIR] [--force]    Copy the skill bundle into DIR",
     "  prepare <paper.pdf> [options]    Run skill/scripts/prepare_paper.py",
-    "  qa <card.md> [--paper PDF]       Run skill/scripts/qa_check.py",
+    "  qa <card.md> [--paper PDF] [--strict]  Check card and source evidence",
+    "  --strict                        Require V2, matching PDF and zero warnings",
     "  where                           Print the installed package path",
     "",
     "Examples:",
-    "  npx paper-cards-skill@preview --help",
-    "  npx paper-cards-skill@preview doctor",
-    "  npx paper-cards-skill@preview init --target ./paper-cards-skill",
-    "  npx paper-cards-skill@preview prepare ./paper.pdf --mode study --out paper-card-runs",
-    "  npx paper-cards-skill@preview prepare ./paper.pdf --mode full --out paper-card-runs",
-    "  npx paper-cards-skill@preview prepare ./paper.pdf --mode study --out paper-card-runs --language en",
+    "  paper-cards-skill doctor",
+    "  paper-cards-skill init --target ./paper-cards-skill",
+    "  paper-cards-skill prepare ./paper.pdf --slug demo --out paper-card-runs",
+    "  paper-cards-skill qa paper-card-runs/demo/cards/demo.md --paper ./paper.pdf --strict",
+    "  paper-cards-skill prepare ./paper.pdf --mode full --language en --slug demo-en",
   ].join("\n");
 }
 

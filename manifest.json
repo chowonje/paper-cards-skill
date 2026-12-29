@@ -1,7 +1,9 @@
 {
   "created_at": "2026-06-29",
   "status": "review_candidate",
-  "release_decision": "PASS_AFTER_REVIEWED_WARNINGS",
+  "release_decision": "PENDING_REVIEW",
+  "card_version": 2,
+  "hygiene_checks_scope": "Historical checks on the 2026-06-29 preview only. V2 is a local review candidate.",
   "source_skill_paths": [
     "<private-source>/paper-section-cards/",
     "<private-source>/codex-paper-card-generator/"
@@ -24,6 +26,21 @@
   ],
   "reviewed_privacy_findings_file": "privacy-reviewed-findings.json",
   "exported_example_cards": [
+    {
+      "file": "examples/cards/attention-study-v2.md",
+      "source_selection": "V2 PDF-backed study card",
+      "status": "review_candidate"
+    },
+    {
+      "file": "examples/cards/bert-study-v2.md",
+      "source_selection": "V2 PDF-backed study card",
+      "status": "review_candidate"
+    },
+    {
+      "file": "examples/cards/rag-study-v2.md",
+      "source_selection": "V2 PDF-backed study card",
+      "status": "review_candidate"
+    },
     {
       "file": "examples/cards/attention-is-all-you-need-2017.md",
       "source_selection": "requested candidate present",
@@ -150,7 +167,7 @@
   "residual_risks": [
     "Example cards are review samples and need human paper-by-paper publication review.",
     "Mechanical checks cannot prove copyright suitability or factual correctness.",
-    "PDF-backed QA was not run because source PDFs are intentionally excluded.",
+    "The three V2 examples were checked against local source PDFs. Source PDFs are excluded from this package.",
     "OPF was unavailable in the local environment, so model-based PII scanning was not run unless a reviewer installs OPF and reruns the gate.",
     "Reviewed-warning PASS depends on exact line hashes; changed example-card lines must be reviewed again.",
     "Poppler binary vulnerabilities are outside this repository; hostile or unknown PDFs should be processed in a constrained environment."

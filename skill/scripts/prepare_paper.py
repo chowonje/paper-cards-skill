@@ -15,14 +15,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final, Literal, Sequence, assert_never
 
@@ -40,7 +42,8 @@ USAGE: Final = (
 SLUG_PATTERN: Final = re.compile(r"[^a-z0-9]+")
 YEAR_PATTERN: Final = re.compile(r"\b(?:19|20)\d{2}\b")
 PAGES_PATTERN: Final = re.compile(r"Pages:\s+(\d+)")
-TITLE_PATTERN: Final = re.compile(r"Title:\s+(.+)")
+TITLE_PATTERN: Final = re.compile(r"^Title:[ \t]*(.*)$", re.MULTILINE)
+ARXIV_YEAR: Final = re.compile(r"\barXiv:\s*(\d{2})\d{2}\.\d{4,5}", re.I)
 Language = Literal["ko", "en"]
 OutputMode = Literal["study", "evidence", "full"]
 
@@ -229,10 +232,14 @@ def pdfinfo_metadata(pdf_path: Path, pdfinfo: str, pdftotext: str) -> PaperMetad
         return PaperMetadata(title=pdf_path.stem, year=0, page_count=None)
     title_match = TITLE_PATTERN.search(completed.stdout)
     pages_match = PAGES_PATTERN.search(completed.stdout)
-    title = title_match.group(1).strip() if title_match is not None else pdf_path.stem
-    metadata_or_page_text = completed.stdout + "\n" + first_page_text(pdf_path, pdftotext)
-    years = [int(match.group(0)) for match in YEAR_PATTERN.finditer(metadata_or_page_text)]
-    year = max(years) if years else 0
+    title = (title_match.group(1).strip() if title_match else "") or pdf_path.stem
+    first_page = first_page_text(pdf_path, pdftotext)
+    # A revision or PDF creation date can be years after the first submission.
+    arxiv = ARXIV_YEAR.search(first_page)
+    year_hint = YEAR_PATTERN.search(first_page)
+    year = int(year_hint[0]) if year_hint else 0
+    if arxiv:
+        year = 2000 + int(arxiv[1])
     pages = int(pages_match.group(1)) if pages_match is not None else None
     return PaperMetadata(title=title, year=year, page_count=pages)
 
@@ -287,9 +294,7 @@ def extract_text(pdf_path: Path, paths: PreparedPaths, pdftotext: str) -> None:
 
 def render_template(template_name: str, values: Mapping[str, str]) -> str:
     text = (SKILL_DIR / "templates" / template_name).read_text(encoding="utf-8")
-    for key, value in values.items():
-        text = text.replace("{{" + key + "}}", value)
-    return text + "\n"
+    return re.sub(r"{{(\w+)}}", lambda match: values[match[1]], text).rstrip() + "\n"
 
 
 def full_scaffold_template_name(language: Language) -> str:
@@ -408,9 +413,11 @@ def interpretation_callout_instruction(language: Language) -> str:
             assert_never(unreachable)
 
 
-def scaffold_values(metadata: PaperMetadata, paths: PreparedPaths) -> Mapping[str, str]:
+def scaffold_values(metadata: PaperMetadata, paths: PreparedPaths, args: CliArgs, digest: str) -> Mapping[str, str]:
     return {
         "title": metadata.title, "year": str(metadata.year),
+        "title_yaml": json.dumps(metadata.title, ensure_ascii=False),
+        "mode_code": args.mode, "language_code": args.language, "pdf_sha256": digest,
         "card_relpath": paths.card_path.relative_to(paths.run_dir).as_posix(),
         "equations_dir_relpath": paths.equations_dir.relative_to(paths.run_dir).as_posix(),
     }
@@ -421,6 +428,10 @@ def agent_prompt(args: CliArgs, paths: PreparedPaths, metadata: PaperMetadata, r
         "agent_prompt.md",
         {
             "pdf_path": str(args.pdf_path),
+            "qa_command": shlex.join([
+                "uv", "run", str(SKILL_DIR / "scripts" / "qa_check.py"), str(paths.card_path.absolute()),
+                "--paper", str(args.pdf_path.absolute()), "--strict",
+            ]),
             "skill_path": str(SKILL_DIR / "SKILL.md"),
             "card_spec_path": str(SKILL_DIR / "prompts" / "card_spec.md"),
             "generation_cautions_path": str(SKILL_DIR / "prompts" / "generation_cautions.md"),
@@ -444,8 +455,11 @@ def agent_prompt(args: CliArgs, paths: PreparedPaths, metadata: PaperMetadata, r
     )
 
 
-def write_manifest(args: CliArgs, paths: PreparedPaths, metadata: PaperMetadata, rendered_pages: int) -> None:
+def write_manifest(args: CliArgs, paths: PreparedPaths, metadata: PaperMetadata, rendered_pages: int, digest: str) -> None:
     payload = {
+        "card_version": 2,
+        "pdf_sha256": digest,
+        "review": {"status": "pending", "notes": []},
         "source_pdf_name": args.pdf_path.name,
         "run_dir_name": paths.run_dir.name,
         "files": {
@@ -469,6 +483,7 @@ def write_manifest(args: CliArgs, paths: PreparedPaths, metadata: PaperMetadata,
 
 
 def prepare(args: CliArgs) -> PreparedPaths:
+    args = replace(args, pdf_path=args.pdf_path.absolute(), out_dir=args.out_dir.absolute())
     read_pdf_header(args.pdf_path)
     pdfinfo = require_tool("pdfinfo")
     pdftoppm = require_tool("pdftoppm")
@@ -476,19 +491,25 @@ def prepare(args: CliArgs) -> PreparedPaths:
     metadata = pdfinfo_metadata(args.pdf_path, pdfinfo, pdftotext)
     slug = args.slug if args.slug is not None else slugify(metadata.title)
     paths = make_paths(args.out_dir, slug)
+    with args.pdf_path.open("rb") as source:
+        digest = hashlib.file_digest(source, "sha256").hexdigest()
+    try:
+        paths.run_dir.mkdir(parents=True)
+    except FileExistsError as error:
+        raise UsageError(f"run already exists: {paths.run_dir}. Choose a new --slug or --out.") from error
     paths.pages_dir.mkdir(parents=True, exist_ok=True)
     paths.text_dir.mkdir(parents=True, exist_ok=True)
     paths.cards_dir.mkdir(parents=True, exist_ok=True)
     paths.equations_dir.mkdir(parents=True, exist_ok=True)
     rendered_pages = render_pages(args, paths, pdftoppm, metadata.page_count)
     extract_text(args.pdf_path, paths, pdftotext)
-    values = scaffold_values(metadata, paths)
+    values = scaffold_values(metadata, paths, args, digest)
     paths.card_path.write_text(
         render_template(scaffold_template_name(args.language, args.mode), values),
         encoding="utf-8",
     )
     paths.prompt_path.write_text(agent_prompt(args, paths, metadata, rendered_pages), encoding="utf-8")
-    write_manifest(args, paths, metadata, rendered_pages)
+    write_manifest(args, paths, metadata, rendered_pages, digest)
     return paths
 
 

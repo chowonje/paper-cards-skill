@@ -7,10 +7,10 @@ description: Generate Korean or English paper cards from user-supplied local PDF
 
 This skill converts a local paper PDF into one Markdown card in the selected output language and output mode:
 
-- `study` mode, the default, produces a readable learning card for people meeting the paper for the first time;
-- `full` and `evidence` modes produce the review/audit card with Reader Card, `Evidence Appendix`, figure/table ledger, formulas, uncertainty notes, and QA.
+- `study` mode, the default, produces a readable learning card for people meeting the paper for the first time.
+- `full` and `evidence` modes add a detailed `Evidence Appendix`, figure/table ledger, formulas, uncertainty notes, and QA.
 
-It is designed for reviewable research-note generation, not for canonical citation without human review.
+All new cards use the V2 claim table and record the exact PDF digest. Human review is required before sharing or using a card as a citation.
 
 Default output language is Korean. Use English when the caller asks for English cards, international sharing, or English-first review.
 Default output mode is `study`. Use `full` or `evidence` when the caller needs the Appendix-backed research review card.
@@ -106,7 +106,7 @@ The rendered images are temporary reading aids. Do not copy them into the card e
 
 ### 4. Verify Document Identity
 
-Read the first page image and the first text page. Confirm that the title and authors match the target paper. Edition differences are acceptable when the same work is clearly identified.
+Read the first page image and the first text page. Confirm the title, authors and version. Correct guessed metadata in the card. A different PDF edition requires fresh preparation and a new check of every affected claim.
 
 If identity does not match, stop without writing a card and record `identity_mismatch` in the run manifest.
 
@@ -128,19 +128,12 @@ Use the language selected during preparation:
 
 Use the mode selected during preparation:
 
-- `study`: learner-facing card with 30-second summary, problem, three ideas, figure explanation, formula, example, takeaways, and next reading.
+- `study`: learner-facing card with 30-second summary, problem, three ideas, figure explanation, formula, example, limits, takeaways, next reading and a compact claim table.
 - `full` or `evidence`: readable reader sections plus Evidence Appendix, Figure/Table Coverage Ledger, source-page evidence, formulas, and QA notes.
 
-Readable top-section requirements:
+In every mode, complete the V2 frontmatter and keep the prepared PDF digest. Cite the summary and each of three idea bullets with `[C1]`-style references. Follow the five-column claim table contract in `prompts/card_spec.md`. Preserve distinct evaluation splits and conflicting results. Identify any invented teaching examples explicitly.
 
-- frontmatter title, authors, year, source, tags;
-- a clear Reader Card marker for `full` and `evidence` cards;
-- one-paragraph summary;
-- compact key ideas;
-- why the paper matters;
-- memorable numbers;
-- short figure/table reading notes;
-- no long inline LaTeX inside Korean prose.
+In `full` and `evidence` modes, keep the Reader Card marker. Explain why the paper matters, key numbers and important visuals in compact prose. Avoid long inline LaTeX.
 
 Evidence Appendix requirements for `full` and `evidence` modes:
 
@@ -150,7 +143,7 @@ Evidence Appendix requirements for `full` and `evidence` modes:
 - all important formulas preserved in LaTeX;
 - all figures and tables inventoried and described in text;
 - figure/table axes, trends, representative values, and uncertainty notes where relevant;
-- interpretation only inside `> [!note] 해석` callouts;
+- interpretation only inside `> [!note] 해석` or `> [!note] Interpretation` callouts;
 - no long verbatim excerpts from the paper.
 
 For long papers, write incrementally so partial work survives interruptions.
@@ -158,20 +151,24 @@ For long papers, write incrementally so partial work survives interruptions.
 ### 7. Run Mechanical QA
 
 ```bash
-uv run skill/scripts/qa_check.py "$PAPER_CARD_OUT_DIR/cards/<paper>.md" --paper "$PAPER_PDF_DIR/<paper>.pdf"
+uv run skill/scripts/qa_check.py "$PAPER_CARD_OUT_DIR/cards/<paper>.md" --paper "$PAPER_PDF_DIR/<paper>.pdf" --strict
 ```
 
-If the PDF is not available during public review, run the Markdown-only subset:
+Strict QA requires a V2 card, the matching PDF and zero warnings or failures. For older cards omit `--strict`. Without the PDF only the Markdown subset can run:
 
 ```bash
 uv run skill/scripts/qa_check.py "$PAPER_CARD_OUT_DIR/cards/<paper>.md"
 ```
 
-Fix `FAIL` findings before treating a card as a candidate. `WARN` findings require a reviewer note.
+Record missing checks and unresolved warnings in the run manifest. Leave the card pending until the issues are resolved. A matching number on a page cannot establish that the correct row, unit or comparison was used.
 
-In `study` mode, mechanical QA checks the learner-card headings and PDF page-reference sanity. In `full` and `evidence` modes, it also expects the Evidence Appendix and figure/table coverage ledger.
+### 8. Independent Evidence Check
 
-### 8. Manual Review Gate
+Have a second reader open the same source PDF and reconstruct each key comparison from its caption, row, column and footnotes. Check the summary against those findings, including the baseline, metric, data split, units and any conflict between prose and tables. After edits, rerun QA and recheck changed claims.
+
+Record the reviewer role, PDF version, claim IDs, pages, observations, corrections and unresolved items in `PAPER_RUN_MANIFEST`. If no second reader is available, record the check as pending. Keep this check separate from human approval.
+
+### 9. Human Review Gate
 
 Before marking a card ready for sharing, check:
 
@@ -184,7 +181,7 @@ Before marking a card ready for sharing, check:
 - interpretation callouts do not mix with author claims;
 - the card does not reproduce long source passages.
 
-Record PASS/WARN/BLOCK in `PAPER_RUN_MANIFEST`.
+Record the human decision (PASS/WARN/BLOCK) in `PAPER_RUN_MANIFEST` only when given. Otherwise keep the card a review candidate.
 
 ## Output
 
@@ -194,5 +191,6 @@ Report each paper with:
 - output card path;
 - page range read;
 - QA command and result;
+- independent evidence check and unresolved discrepancies;
 - manual review status;
 - residual risks.

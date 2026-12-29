@@ -1,8 +1,10 @@
-# paper-cards-skill
+# paper-cards-skill 2.0
 
 Turn a local paper PDF into a Korean or English Markdown paper card.
 
-`paper-cards-skill` is a preview workflow for people who read papers and want notes they can review later. It is not a one-click truth machine. It prepares a local PDF workspace, asks an agent to write the card with a clear contract, then checks the finished Markdown for common mechanical problems.
+Use the local commands below from this checkout. The CLI prepares the PDF, an agent writes the Markdown, and the checker compares the finished card with the same PDF. No API key or model service is needed for preparation and QA.
+
+New Korean study cards cover [Attention](examples/cards/attention-study-v2.md), [BERT](examples/cards/bert-study-v2.md) and [RAG](examples/cards/rag-study-v2.md). Follow a claim ID in the text to open its page on arXiv. The table at the end records what was measured, under which conditions, and where to check it offline.
 
 Default output is a **study card** for learning a paper. Use `full` or `evidence` mode when you want a more detailed card with page-grounded evidence.
 
@@ -23,23 +25,23 @@ brew install poppler
 Check your setup:
 
 ```bash
-npx paper-cards-skill@preview doctor
+node bin/paper-cards-skill.js doctor
 ```
 
 Prepare a paper:
 
 ```bash
-npx paper-cards-skill@preview prepare path/to/paper.pdf --out paper-card-runs
+node bin/paper-cards-skill.js prepare path/to/paper.pdf --out paper-card-runs --slug demo
 ```
 
 This creates a local run folder:
 
 ```text
 paper-card-runs/
-  <paper-slug>/
+  demo/
     agent_prompt.md
     run_manifest.json
-    cards/<paper-slug>.md
+    cards/demo.md
     pages/page-01.png
     text/paper.txt
     assets/equations/
@@ -50,8 +52,18 @@ Open `agent_prompt.md` with an agent that can read local files, then let it comp
 After the card is complete:
 
 ```bash
-npx paper-cards-skill@preview qa paper-card-runs/<paper-slug>/cards/<paper-slug>.md --paper path/to/paper.pdf
+node bin/paper-cards-skill.js qa paper-card-runs/demo/cards/demo.md --paper path/to/paper.pdf --strict
 ```
+
+Give a second reader the PDF and the card. Ask them to reconstruct the comparison from the labeled rows, columns, footnotes and evaluation split. Record any disagreement in `run_manifest.json` and keep human approval pending until explicitly given. Reusing a run directory is refused to protect work in progress. Choose another `--slug` or `--out` for another pass.
+
+## What V2 checks
+
+- Each new card records the mode, language and SHA-256 of the source PDF. Check the suggested title and year against the first page. A missing PDF title falls back to the filename, and an arXiv identifier supplies the initial submission year.
+- The summary and three core ideas refer to entries such as `[C1]` in the claim table. Each entry records a statement, scope, physical page, locator and values. Use the [card specification](skill/prompts/card_spec.md) for both languages.
+- The checker rejects empty required sections, dangling references, invalid page ranges, mismatched PDFs, and missing listed numbers or locators on cited pages. It compares decimal results and percentages in reader paragraphs against the cited rows, except in formula and worked-example sections. Give each result paragraph or list item its own references.
+- `--strict` requires V2, a matching readable PDF, and zero warnings. A failed check returns a nonzero exit status. For older cards or a Markdown-only preview omit `--strict`. Without `--paper` the checker explicitly reports skipped checks.
+- Page text can be noisy or incomplete. Check figures visually. Seeing a number on the right page cannot prove the interpretation or identify the right column. Preserve conflicting readings and keep independent review separate from automatic QA.
 
 ## Output Modes
 
@@ -60,7 +72,7 @@ npx paper-cards-skill@preview qa paper-card-runs/<paper-slug>/cards/<paper-slug>
 Default mode:
 
 ```bash
-npx paper-cards-skill@preview prepare path/to/paper.pdf --out paper-card-runs
+node bin/paper-cards-skill.js prepare path/to/paper.pdf --out paper-card-runs
 ```
 
 Best for:
@@ -79,8 +91,10 @@ three core ideas
 figure-based explanation
 formula to remember
 concrete example
+what this paper does not prove
 what you will know after reading
 what to read next
+claim evidence table
 ```
 
 ### Full / Evidence Mode
@@ -88,7 +102,7 @@ what to read next
 For review-heavy notes:
 
 ```bash
-npx paper-cards-skill@preview prepare path/to/paper.pdf --mode full --out paper-card-runs
+node bin/paper-cards-skill.js prepare path/to/paper.pdf --mode full --out paper-card-runs
 ```
 
 Best for:
@@ -116,13 +130,13 @@ Korean is the default.
 For English:
 
 ```bash
-npx paper-cards-skill@preview prepare path/to/paper.pdf --language en --out paper-card-runs
+node bin/paper-cards-skill.js prepare path/to/paper.pdf --language en --out paper-card-runs
 ```
 
 You can combine language and mode:
 
 ```bash
-npx paper-cards-skill@preview prepare path/to/paper.pdf --language en --mode full --out paper-card-runs
+node bin/paper-cards-skill.js prepare path/to/paper.pdf --language en --mode full --out paper-card-runs
 ```
 
 ## What Makes It Different
@@ -157,9 +171,9 @@ Do not publish:
 - local run manifests with private paths
 - unreviewed generated cards
 
-## Preview Warning
+## Review before sharing
 
-This is a preview package. Generated cards are **review candidates**.
+Generated cards are **review candidates**.
 
 Before sharing or citing a card, check:
 
@@ -178,7 +192,7 @@ Mechanical QA can catch missing sections, remaining `TODO`s, some page-reference
 The npm CLI works from Claude Code, Codex, or any local terminal:
 
 ```bash
-npx paper-cards-skill@preview prepare path/to/paper.pdf --out paper-card-runs
+node bin/paper-cards-skill.js prepare path/to/paper.pdf --out paper-card-runs
 ```
 
 The actual skill instructions live in:
@@ -196,14 +210,15 @@ If your agent supports custom skills, copy the `skill/` folder into that agent's
 Copy the skill bundle into a folder:
 
 ```bash
-npx paper-cards-skill@preview init --target ./paper-cards-skill
+node bin/paper-cards-skill.js init --target ./paper-cards-skill
 ```
 
 Or clone this repository and run the scripts directly:
 
 ```bash
-uv run skill/scripts/prepare_paper.py path/to/paper.pdf --out paper-card-runs
-uv run skill/scripts/qa_check.py paper-card-runs/<paper-slug>/cards/<paper-slug>.md --paper path/to/paper.pdf
+uv run skill/scripts/prepare_paper.py path/to/paper.pdf --out paper-card-runs --slug demo
+# Complete the card using the instructions in agent_prompt.md.
+uv run skill/scripts/qa_check.py paper-card-runs/demo/cards/demo.md --paper path/to/paper.pdf --strict
 ```
 
 ## Repository Contents
@@ -219,7 +234,7 @@ uv run skill/scripts/qa_check.py paper-card-runs/<paper-slug>/cards/<paper-slug>
 
 ## Security And Privacy Status
 
-Current preview checks found no blocking security or privacy issue for GitHub/npm sharing.
+The hygiene records from the earlier preview apply to that snapshot. Run a fresh privacy review before publishing V2.
 
 Known WARN items:
 

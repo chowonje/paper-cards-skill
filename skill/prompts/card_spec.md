@@ -25,10 +25,14 @@ Use `full` or `evidence` when the card must support review, seminar prep, or cit
 
 ## Frontmatter
 
-Every card starts with YAML frontmatter:
+New cards use V2. Keep the prepared mode, language and PDF digest. Verify all other fields against the document, including any generated title and year. Fill every field and use one line per field.
 
 ```yaml
 ---
+card_version: 2
+mode: study
+language: ko
+pdf_sha256: <64 lowercase hex digits from preparation>
 title: "<exact paper title>"
 authors: ["Author One", "Author Two"]
 year: 2024
@@ -38,6 +42,22 @@ tags: [paper-card, topic-tag]
 ```
 
 Only put source information in `source` when it is confirmed inside the PDF. Put outside publication context in a note callout instead.
+
+## Claim Evidence In Every Mode
+
+Write each required section under its exact heading and replace every placeholder. Cite the summary and each of exactly three top-level idea bullets with an ID such as `[C1]`. Cite additional results where they appear. Write multiple references separately, as in `[C1] [C2]`.
+
+Use the five-column Markdown table under `## 핵심 주장별 근거` or `## Evidence By Claim`. In study mode it closes the card. In full and evidence modes it belongs in the appendix. Keep the template header and separator. Use plain cells without internal pipes.
+
+- **ID** — Assign one unique ID per row (`C1`, `C2`, …). Every ID must appear in the reader text and every reference must resolve to a row.
+- **핵심 주장 / Claim** — State one finding with its key results, units and direction of comparison. Identify the authors' claims separately from personal conclusions.
+- **적용 조건 / Scope** — Identify the relevant method or assumptions. For comparisons include the dataset, evaluation split, metric, model variant and baseline. Keep results from different splits separate.
+- **원문 위치 / Source** — Give one physical page and a locator, for example `pdf p.8 Table 2`, `pdf p.3 Figure 1` or `pdf p.4 §3.1`. Use the page with that caption or heading. On a continuation page use a short distinctive phrase from that page as the locator. Give evidence on other pages its own row.
+- **대조할 값 / Values** — Copy the result numbers from that page as comma-separated numbers (`28.4, 41.8`). Keep printed precision. Omit units and percent signs here. Use `—` for qualitative claims.
+
+Give each result paragraph, bullet and numeric table row its own references. Reader decimals and percentages are compared with those rows, except in the formula and example sections. For public arXiv sources you can link a claim to its page using a Markdown reference definition after the table, for example `[C1]: https://arxiv.org/pdf/2005.11401v4#page=2`. Keep the same version in the source field and all links.
+
+If the text and table disagree, preserve both readings and their locations. Describe what remains unresolved. Never use a number from a different row, split or version to complete a comparison.
 
 ## Required Study Structure
 
@@ -50,8 +70,10 @@ Korean study card:
 5. `## 그림으로 이해하기`
 6. `## 꼭 기억할 수식`
 7. `## 예시로 이해하기`
-8. `## 이 논문을 읽고 나면 알게 되는 것`
-9. `## 다음에 읽으면 좋은 것`
+8. `## 이 논문이 증명하지 못한 것`
+9. `## 이 논문을 읽고 나면 알게 되는 것`
+10. `## 다음에 읽으면 좋은 것`
+11. `## 핵심 주장별 근거`
 
 English study card:
 
@@ -62,8 +84,10 @@ English study card:
 5. `## Understand It With Figures`
 6. `## Formula To Remember`
 7. `## Understand It By Example`
-8. `## What You Will Know After Reading`
-9. `## What To Read Next`
+8. `## What This Paper Does Not Prove`
+9. `## What You Will Know After Reading`
+10. `## What To Read Next`
+11. `## Evidence By Claim`
 
 ## Required Full/Evidence Structure
 
@@ -107,6 +131,8 @@ English card:
 
 - Explain the problem before the method.
 - Prefer concrete examples, analogies, and compact bullets over section-by-section audit notes.
+- Label invented examples as `가상 예시` or `Hypothetical example`. Cite the source when reproducing a reported observation.
+- Explain one limitation tied to the paper's evidence. Distinguish a missing test from a negative result.
 - Before a central formula, define the few technical terms a first-time reader needs.
 - Limit figure/table discussion to what helps the learner understand the idea.
 - Include only the formulas a learner must remember. If formulas are not central, say that clearly.
@@ -123,8 +149,8 @@ English card:
 
 ## Evidence Appendix Rules For Full/Evidence Modes
 
-- Use physical PDF page numbers for every claim group.
-- If printed page numbers differ, write both:
+- Use the single-page source format above in the claim table.
+- In supporting notes, use physical PDF page numbers and add printed page numbers separately when they differ.
 
 Korean:
 
@@ -136,7 +162,7 @@ English:
 
 - Do not use printed page numbers alone.
 - Preserve core formulas in LaTeX.
-- Put interpretation only inside `> [!note] 해석` callouts.
+- Use the interpretation callout for the selected language.
 - Mark OCR, table, or visual-reading uncertainty explicitly.
 
 ## Figure And Table Rules
@@ -150,7 +176,7 @@ In the readable top section:
 In `# Evidence Appendix`:
 
 - Describe all figures and tables that matter to the paper's argument.
-- Keep a coverage ledger listing source figures/tables, PDF pages, whether they appear in the top section, and evidence status.
+- Keep `### Figure/Table Coverage Ledger` under the figure/table evidence heading. List every item with its physical page (`pdf p.N`), whether it appears in the reader card and what was checked. If there are no visuals, use one row recording that fact, the page checked with the same syntax and the extent of inspection.
 - For graphs, include axis meaning, range, trend, and representative values when readable.
 - For tables, preserve the comparison structure. Rows may be summarized, but do not remove all competing baselines or comparison columns.
 - For multi-panel figures, copy panel labels from the figure itself.

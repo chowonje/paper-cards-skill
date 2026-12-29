@@ -1,5 +1,9 @@
 ---
-title: "{{title}}"
+card_version: 2
+mode: {{mode_code}}
+language: {{language_code}}
+pdf_sha256: {{pdf_sha256}}
+title: {{title_yaml}}
 authors: []
 year: {{year}}
 source: "TODO: verify source from the PDF first page"
@@ -12,13 +16,13 @@ tags: [paper-card]
 
 ## One-Paragraph Summary
 
-TODO: Summarize the whole paper in one readable paragraph for a first-time reader. Avoid long source quotations and move detailed evidence to the Evidence Appendix.
+TODO: Summarize the whole paper in one readable paragraph for a first-time reader. Avoid long source quotations and move detailed evidence to the Evidence Appendix. [C1]
 
 ## Key Ideas
 
-- TODO
-- TODO
-- TODO
+- TODO [C1]
+- TODO [C2]
+- TODO [C3]
 
 ## Core Formula
 
@@ -40,7 +44,7 @@ TODO: If a formula is central, use short block math or link to `../{{equations_d
 
 ## Limitations And Cautions
 
-- TODO
+- TODO: Identify a limit of the comparison, split, or assumptions. Flag conflicting results.
 
 ---
 
@@ -55,15 +59,11 @@ TODO: If a formula is central, use short block math or link to `../{{equations_d
 
 ## Evidence By Claim
 
-### Claim 1
-
-**Author claim**
-- TODO
-
-**Evidence and data**
-- TODO
-
-**Source pages**: pdf p.N
+| ID | Claim | Scope | Source | Values |
+|---|---|---|---|---|
+| C1 | TODO | TODO | pdf p.N TODO | TODO |
+| C2 | TODO | TODO | pdf p.N TODO | TODO |
+| C3 | TODO | TODO | pdf p.N TODO | TODO |
 
 > [!note] Interpretation
 > TODO: When needed, separate reviewer interpretation from the authors' claim.
@@ -111,4 +111,4 @@ TODO
 - Reader card and Evidence Appendix balance checked: TODO
 - Title/authors/key numbers visually spot-checked: TODO
 - Performance-claim scope and figure axes/units checked: TODO
-- Manual review status: record one of review candidate / WARN / PASS
+- Manual review status: review candidate until human review

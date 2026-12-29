@@ -8,7 +8,7 @@ tags: [retrieval-augmented-generation, rag, dpr, bart, open-domain-qa, fact-veri
 
 # 논문 전체 요약
 
-사전학습 seq2seq 모델(BART, 파라미터 기반 메모리)과 위키피디아 밀집 벡터 인덱스(DPR 리트리버로 접근하는 비파라미터 메모리)를 결합해 끝까지(end-to-end) 미세조정하는 범용 레시피인 **RAG(Retrieval-Augmented Generation)**를 제안한다. 검색된 문서를 잠재 변수로 취급해 주변화(marginalize)하는 두 가지 정식화 — 출력 시퀀스 전체가 같은 문서를 쓰는 RAG-Sequence와 토큰마다 다른 문서를 쓸 수 있는 RAG-Token — 를 비교하며, 오픈도메인 QA 4개 벤치마크(NQ, TriviaQA, WebQuestions, CuratedTrec)에서 당시 최고 성능을 경신하고, 생성 과제(MS-MARCO, Jeopardy 질문 생성)에서는 BART 단독 대비 더 사실적·구체적·다양한 텍스트를 생성함을 보였다. FEVER 사실 검증에서는 검색 감독 없이 SotA 파이프라인 대비 4.3% 이내 성능을 달성했고, 문서 인덱스 교체만으로 모델 지식을 갱신할 수 있음(인덱스 핫스왑)을 시연했다. (p.1)
+사전학습 seq2seq 모델(BART, 파라미터 기반 메모리)과 위키피디아 밀집 벡터 인덱스(DPR 리트리버로 접근하는 비파라미터 메모리)를 결합해 끝까지(end-to-end) 미세조정하는 범용 레시피인 **RAG(Retrieval-Augmented Generation)**를 제안한다. 검색된 문서를 잠재 변수로 취급해 주변화(marginalize)하는 두 가지 정식화 — 출력 시퀀스 전체가 같은 문서를 쓰는 RAG-Sequence와 토큰마다 다른 문서를 쓸 수 있는 RAG-Token — 를 비교하며, 오픈도메인 QA 세 과제(NQ, WebQuestions, CuratedTrec)에서 당시 최고 성능을 보고했다. TriviaQA는 T5와 비교한 TQA-Wiki에서만 최고였다(p.1–2, p.5–6, p.18). 생성 과제(MS-MARCO, Jeopardy 질문 생성)에서는 BART 단독 대비 더 사실적·구체적·다양한 텍스트를 생성함을 보였다. FEVER 사실 검증에서는 검색 감독 없이 SotA 파이프라인 대비 4.3% 이내 성능을 달성했고, 문서 인덱스 교체만으로 모델 지식을 갱신할 수 있음(인덱스 핫스왑)을 시연했다. (p.1)
 
 
 ### TL;DR
@@ -99,7 +99,7 @@ $$p_{\text{RAG-Token}}(y|x) \approx \prod_i^N \;\sum_{z \in \text{top-}k(p(\cdot
 ## 4 Results
 
 **핵심 주장**
-- 오픈도메인 QA 4개 모두에서 새 SotA 달성 — 재랭커나 추출형 리더 없이도 가능하며, 답이 검색 문서에 그대로(verbatim) 없어도 생성으로 맞출 수 있다(그런 경우 NQ에서 11.8% 정확도; 추출형이라면 0%).
+- 오픈도메인 QA 네 과제 중 TriviaQA는 TQA-Wiki에서만 새 최고 성능을 보고했다. 표준 시험셋에서는 DPR 57.9가 RAG-Sequence 56.8보다 높았다(표 1, p.6). 재랭커나 추출형 리더 없이도 가능하며, 답이 검색 문서에 그대로(verbatim) 없어도 생성으로 맞출 수 있다(그런 경우 NQ에서 11.8% 정확도; 추출형이라면 0%).
 - 생성 과제에서 RAG는 BART보다 환각이 적고, 더 사실적·구체적·다양하다 — 인간 평가에서 사실성 우위(RAG 42.7% vs BART 7.1%).
 - 학습된 검색은 모든 과제에 도움이 되며(고정 리트리버·BM25 대비), 인덱스 교체만으로 세계 지식을 갱신할 수 있다.
 

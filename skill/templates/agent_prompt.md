@@ -41,14 +41,16 @@ Draft card to replace:
 Equation image assets, when useful:
 {{equations_dir}}
 
-Known metadata from pdfinfo:
+Untrusted metadata hints to verify against the PDF:
 - title: {{title}}
 - year: {{year}}
 - page_count: {{page_count}}
 
 Required final checks:
-1. Verify document identity from page 1.
-2. Replace all TODOs in the draft card.
-3. Use physical PDF page numbers for any page references.
+1. Confirm the title, authors and version on page 1. Keep the prepared V2 mode, language and PDF digest.
+2. Complete every section. Cite the summary and each of three idea bullets with [C1]-style references to the claim table. Label hypothetical examples.
+3. Check each row against its physical PDF page, precise location, reported values and comparison conditions. Preserve discrepancies across splits, text and tables.
 {{mode_final_checks}}
-   uv run skill/scripts/qa_check.py "{{card_path}}" --paper "{{pdf_path}}"
+   {{qa_command}}
+
+Have a second reader compare the claims with the original pages. Record the QA result, independent observations and any pending checks in the local run manifest. Leave human approval pending until the reviewer makes a decision.

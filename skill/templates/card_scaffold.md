@@ -1,5 +1,9 @@
 ---
-title: "{{title}}"
+card_version: 2
+mode: {{mode_code}}
+language: {{language_code}}
+pdf_sha256: {{pdf_sha256}}
+title: {{title_yaml}}
 authors: []
 year: {{year}}
 source: "TODO: verify source from the PDF first page"
@@ -12,13 +16,13 @@ tags: [paper-card]
 
 ## 한 문단 요약
 
-TODO: 논문 전체를 처음 읽는 사람이 이해할 수 있게 한 문단으로 요약한다. 긴 원문 인용 없이 작성하고, 상세 근거는 아래 Evidence Appendix로 보낸다.
+TODO: 논문 전체를 처음 읽는 사람이 이해할 수 있게 한 문단으로 요약한다. 긴 원문 인용 없이 작성하고, 상세 근거는 아래 Evidence Appendix로 보낸다. [C1]
 
 ## 핵심 아이디어
 
-- TODO
-- TODO
-- TODO
+- TODO [C1]
+- TODO [C2]
+- TODO [C3]
 
 ## 수식으로 보는 핵심
 
@@ -40,7 +44,7 @@ TODO: 수식이 핵심이면 짧은 block math나 `../{{equations_dir_relpath}}/
 
 ## 한계와 조심할 점
 
-- TODO
+- TODO: 비교 대상, 데이터 분할 또는 가정에 따른 한계를 적고, 결과가 서로 다르면 그 차이를 밝힌다.
 
 ---
 
@@ -55,15 +59,11 @@ TODO: 수식이 핵심이면 짧은 block math나 `../{{equations_dir_relpath}}/
 
 ## 핵심 주장별 근거
 
-### Claim 1
-
-**저자 주장**
-- TODO
-
-**근거·데이터**
-- TODO
-
-**원문 페이지**: pdf p.N
+| ID | 핵심 주장 | 적용 조건 | 원문 위치 | 대조할 값 |
+|---|---|---|---|---|
+| C1 | TODO | TODO | pdf p.N TODO | TODO |
+| C2 | TODO | TODO | pdf p.N TODO | TODO |
+| C3 | TODO | TODO | pdf p.N TODO | TODO |
 
 > [!note] 해석
 > TODO: 필요한 경우에만 연구자 해석을 저자 주장과 분리한다.
@@ -111,4 +111,4 @@ TODO
 - Reader Card와 Evidence Appendix 균형 확인: TODO
 - 제목/저자/핵심 수치 visual spot-check 여부: TODO
 - 성능 주장 범위와 그림 축/단위 확인 여부: TODO
-- 수동 리뷰 상태: review candidate / WARN / PASS 중 하나로 기록
+- 수동 리뷰 상태: 사람이 검토할 때까지 검토 후보로 유지
